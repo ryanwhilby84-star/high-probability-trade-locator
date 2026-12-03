@@ -7,7 +7,7 @@
  *
  * Eligible = canonical primary assets with a real (direct) CFTC COT market.
  * Suppressed = duplicates (proxy COT), derived crosses (leg-derived / ratio),
- * orphaned assets (crypto / EM / exotic / non-canonical foreign indices), and
+ * orphaned assets (unmapped crypto / EM / exotic / non-canonical foreign indices), and
  * no-data canonical assets awaiting P4/P5 data wiring (Brent, rates, DAX/FTSE/Nikkei/Russell).
  *
  * The keep-list below is the direct-COT canonical markets identified by the
@@ -19,6 +19,8 @@
  */
 
 export const RADAR_ELIGIBLE = new Set([
+  // Crypto (direct CME Bitcoin COT)
+  'Bitcoin',
   // US equity indices (direct COT)
   'NASDAQ / NQ',
   'S&P 500 / ES',
