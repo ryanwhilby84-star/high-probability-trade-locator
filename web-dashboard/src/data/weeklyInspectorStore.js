@@ -4,7 +4,7 @@ export const INSPECTOR_PATH = '/data/cot_weekly_inspector_latest.json'
 let pending = null
 
 export function validateWeeklyInspector(doc) {
-  if (doc?.engine !== 'weekly_inspector_flow' || doc.measure !== 'net_positioning_rolling_156_week_percentile') {
+  if (doc?.engine !== 'weekly_inspector_flow' || !['net_positioning_rolling_156_week_percentile', 'net_positioning_rolling_3y_percentile'].includes(doc.measure)) {
     throw new Error('Incompatible Weekly Inspector dataset')
   }
   const markets = Object.entries(doc.markets || {})
@@ -17,6 +17,17 @@ export function validateWeeklyInspector(doc) {
     latest = row[0]
     if (![row[1], row[2], row[3]].every(g => Array.isArray(g) && [0, 1, 4].every(i => Number.isFinite(g[i])) && g[4] >= 0 && g[4] <= 100)) {
       throw new Error('Incomplete Inspector participant readings for ' + name)
+    }
+    // Refreshed exports publish longer windows separately for the as-of week only.
+    const verified = market.verified_percentiles
+    if (doc.measure === 'net_positioning_rolling_3y_percentile' && verified?.as_of === latest) {
+      for (const [i, key] of ['commercial', 'noncommercial', 'nonreportable'].entries()) {
+        const group = row[i + 1]
+        for (const [window, slot] of [['5y', 12], ['10y', 14]]) {
+          const value = verified.groups?.[key]?.[window]?.percentile
+          if (group[slot] == null && Number.isFinite(value) && value >= 0 && value <= 100) group[slot] = value
+        }
+      }
     }
   }
   return doc
