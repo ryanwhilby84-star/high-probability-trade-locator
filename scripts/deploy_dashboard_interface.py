@@ -40,6 +40,51 @@ def main():
         raise SystemExit("Production hostname belongs to another project")
     original = alias.get("deploymentId") or alias["deployment"]["id"]
     files = list(flatten(api("/v6/deployments/" + original + "/files")))
+    # CLI --archive=tgz deployments expose an archive instead of individual files.
+    if len(files) == 1 and files[0]["file"] == ".vercel/source.tgz.part1":
+        import tarfile
+        import tempfile
+        from pathlib import PurePosixPath
+        digest = files[0]["sha"]
+        url = BASE + f"/v7/deployments/{original}/files/{digest}?teamId={TEAM}"
+        with tempfile.TemporaryFile() as stream:
+            checksum = hashlib.sha1()
+            with urllib.request.urlopen(urllib.request.Request(url, headers=HEADERS), timeout=180) as response:
+                while chunk := response.read(1024 * 1024):
+                    checksum.update(chunk)
+                    stream.write(chunk)
+            if checksum.hexdigest() != digest:
+                raise SystemExit("Archive digest mismatch")
+            stream.seek(0)
+            with tarfile.open(fileobj=stream, mode="r:gz") as archive:
+                members = {str(PurePosixPath(m.name)): m for m in archive if m.isfile()}
+                roots = [p[:-10] for p in members if p.endswith("index.html") and
+                         p[:-10] + "data/cot_weekly_inspector_latest.json" in members]
+                print("Static export roots:", roots, flush=True)
+                if len(roots) != 1 or roots[0] not in ("", "static/", "dist/", ".vercel/output/static/"):
+                    raise SystemExit("Cannot identify unique static dashboard")
+                prefix = roots[0]
+                files = []
+                for path, member in members.items():
+                    if not path.startswith(prefix):
+                        continue
+                    name = path[len(prefix):]
+                    if name == "index.html" or name.startswith("assets/"):
+                        continue
+                    if any(part.startswith(".") for part in PurePosixPath(name).parts) or name.startswith("/"):
+                        raise SystemExit("Unexpected private file in static export")
+                    if not name.startswith("data/") and name not in ("favicon.ico", "vite.svg", "robots.txt"):
+                        raise SystemExit("Unexpected static file: " + name)
+                    if name == "vercel.json":
+                        raise SystemExit("Review routing configuration before publication")
+                    data = archive.extractfile(member).read()
+                    sha = hashlib.sha1(data).hexdigest()
+                    req = urllib.request.Request(BASE + "/v2/files?teamId=" + TEAM, data=data, method="POST",
+                        headers={**HEADERS, "Content-Type": "application/octet-stream",
+                                 "Content-Length": str(len(data)), "x-vercel-digest": sha})
+                    with urllib.request.urlopen(req, timeout=180):
+                        pass
+                    files.append({"file": "static/" + name, "sha": sha, "size": len(data)})
     by_path = {entry["file"]: entry for entry in files}
     required = ("confluence_bootstrap_latest.json", "confluence_history_manifest.json",
                 "cot_weekly_inspector_latest.json")
@@ -61,7 +106,7 @@ def main():
             temp_root = Path(temp)
             folder = temp_root / "public/data"
             folder.mkdir(parents=True)
-            source_url = "https://" + alias["deployment"]["url"] + "/data/cot_weekly_inspector_latest.json"
+            source_url = "https://" + HOST + "/data/cot_weekly_inspector_latest.json"
             with urllib.request.urlopen(source_url, timeout=60) as response:
                 inspector = response.read()
             expected_sha = by_path["static/data/cot_weekly_inspector_latest.json"]["sha"]
