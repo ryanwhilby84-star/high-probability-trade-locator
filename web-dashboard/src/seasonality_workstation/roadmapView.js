@@ -83,7 +83,14 @@ export function calendarRoadmaps(roadmap, weekly, useSmoothed, now = new Date())
   const weeklyPoints = points.map(p => ({ ...p, price: p.price * referencePrice / weeklyBase.price,
     cumulative_index: p.price / weeklyBase.price, cumulative_return: p.price / weeklyBase.price - 1,
     segment: p.week < week ? 'historical' : p.week === week ? 'today' : 'forward' }))
-  const direction = classify(weeklyBase.price, points.find(p => p.week === week + 4)?.price)
+  const lastWeek = Math.max(...points.map(p => p.week))
+  const targetWeek = week + 4
+  const firstPoint = points.find(p => p.week === 1)
+  const lastPoint = points.find(p => p.week === lastWeek)
+  const wrapped = targetWeek > lastWeek && lastWeek >= 52
+  const targetPoint = points.find(p => p.week === (wrapped ? targetWeek - lastWeek : targetWeek))
+  const targetPrice = wrapped ? (firstPoint?.price > 0 && lastPoint?.price > 0 && targetPoint?.price > 0 ? targetPoint.price * lastPoint.price / firstPoint.price : undefined) : targetPoint?.price
+  const direction = classify(weeklyBase.price, targetPrice)
   const monthlyDirection = horizons['4w'].direction
   const priceDate = weekly.actual_price?.latest_price_date || roadmap.asof
   return { roadmap: calendarRoadmap, weekly: { ...weekly, weekly_points: weeklyPoints,
