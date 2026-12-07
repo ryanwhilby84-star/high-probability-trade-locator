@@ -45,7 +45,10 @@ export function calendarRoadmaps(roadmap, weekly, useSmoothed, now = new Date())
   const redate = (points) => (points || []).map(p => ({ ...p, date: year + p.date.slice(4) }))
     .filter(p => Number.isFinite(p.price)).sort((a, b) => a.date.localeCompare(b.date))
   const rebase = (pack) => {
-    const points = redate(pack?.full_year)
+    const annual = redate(pack?.full_year)
+    const first = annual[0], last = annual.at(-1)
+    const next = first?.price > 0 && last?.price > 0 && first.date.slice(5,7) === '01' && last.date.slice(5,7) === '12' ? annual.map(p => ({ ...p, date: String(Number(year) + 1) + p.date.slice(4), price: p.price * last.price / first.price })) : []
+    const points = [...annual, ...next]
     const base = points.filter(p => p.date <= today).at(-1)
     if (!base || !referencePrice || base.price <= 0) return pack
     const full = points.map(p => ({ ...p, price: p.price * referencePrice / base.price,
