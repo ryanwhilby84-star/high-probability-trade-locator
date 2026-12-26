@@ -55,3 +55,33 @@ def test_thanksgiving_delayed_release():
         ('2026-11-30T20:30:00', '2026-11-24'),
     ]:
         assert release.expected_week(datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc)) == week
+
+
+@pytest.mark.parametrize('stamp,expected', [
+    ('2026-12-16T20:29:00', '2026-12-08'),
+    ('2026-12-16T20:30:00', '2026-12-14'),
+    ('2026-12-18T20:30:00', '2026-12-16'),
+    ('2026-12-23T20:30:00', '2026-12-21'),
+    ('2026-12-26T08:00:00', '2026-12-21'),
+    ('2026-12-30T20:30:00', '2026-12-28'),
+    ('2027-01-04T20:30:00', '2026-12-30'),
+])
+def test_semiweekly_release_schedule(stamp, expected):
+    assert release.expected_week(datetime.fromisoformat(stamp).replace(tzinfo=timezone.utc)) == expected
+
+
+def test_weekly_history_cadence():
+    from hptl.cot.weekly_calendar import latest_weekly_dates
+    dates = ['2026-12-14', '2026-12-08', '2026-12-16', '2026-12-21']
+    assert latest_weekly_dates(dates) == ['2026-12-08', '2026-12-16', '2026-12-21']
+    assert latest_weekly_dates(dates[:-2]) == ['2026-12-08', '2026-12-14']
+
+
+def test_semiweekly_double_count_rejected():
+    doc, gate = fixture()
+    for m in doc['markets'].values():
+        group = m['rows'][0][1]
+        m['rows'] += [['2026-12-14', group, group, group], ['2026-12-16', group, group, group]]
+    gate['report_date'] = '2026-12-16'
+    with pytest.raises(ValueError, match='multiple semiweekly'):
+        release.validate(doc, gate, '2026-12-16')

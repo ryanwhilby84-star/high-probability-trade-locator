@@ -1,7 +1,7 @@
 """Fail closed unless every published COT market belongs to one validated week."""
 import json
 import math
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 MEASURE = 'net_positioning_rolling_156_week_percentile'
@@ -20,9 +20,49 @@ _CFTC_HOLIDAY_RELEASES_2026 = {
 }
 
 
+# CFTC semiweekly publication began on 16 December 2026.
+# 2026 transition and holiday dates are explicit; 2027 holiday Friday releases
+# move to the specified Monday. The reported observation remains Wednesday.
+_SEMIWEEKLY_2026 = {
+    date(2026, 12, 16): date(2026, 12, 14),
+    date(2026, 12, 18): date(2026, 12, 16),
+    date(2026, 12, 23): date(2026, 12, 21),
+    date(2026, 12, 30): date(2026, 12, 28),
+}
+_HOLIDAY_FRIDAYS_2027 = {
+    date(2027, 1, 1), date(2027, 6, 18), date(2027, 11, 12),
+    date(2027, 11, 26), date(2027, 12, 24), date(2027, 12, 31),
+}
+
+
+def _semiweekly_expected(now):
+    from zoneinfo import ZoneInfo
+    eastern = ZoneInfo('America/New_York')
+    day = now.astimezone(eastern).date()
+    for offset in range(15):
+        release_day = day - timedelta(days=offset)
+        if now < datetime.combine(release_day, datetime.min.time(), eastern).replace(hour=15, minute=30):
+            continue
+        if release_day.year == 2026:
+            if release_day in _SEMIWEEKLY_2026:
+                return _SEMIWEEKLY_2026[release_day].isoformat()
+            if release_day == date(2026, 12, 11):
+                return '2026-12-08'
+            continue
+        if release_day in _HOLIDAY_FRIDAYS_2027:
+            continue
+        if release_day.weekday() == 0 and release_day - timedelta(days=3) in _HOLIDAY_FRIDAYS_2027:
+            return (release_day - timedelta(days=5)).isoformat()
+        if release_day.weekday() in (2, 4):
+            return (release_day - timedelta(days=2)).isoformat()
+    raise ValueError('No scheduled semiweekly CFTC release found')
+
+
 def expected_week(now=None):
     now = now or datetime.now(timezone.utc)
     day = now.date()
+    if day >= date(2026, 12, 16):
+        return _semiweekly_expected(now)
     expected = day - timedelta(days=(day.weekday() - 1) % 7)
     # Tuesday observations normally publish Friday 15:30 New York time.
     # Honor the official holiday-adjusted dates; never call unreleased data stale.
@@ -48,6 +88,10 @@ def validate(inspector, gate, expected):
         dates = [r[0] for r in rows]
         if dates != sorted(set(dates)):
             raise ValueError(f'{name}: duplicate or unordered history')
+        # Do not silently turn 156 weekly observations into 78 weeks.
+        recent = [date.fromisoformat(d).isocalendar()[:2] for d in dates if d >= '2026-12-14']
+        if len(recent) != len(set(recent)):
+            raise ValueError(f'{name}: multiple semiweekly reports in one weekly history bucket')
         for group in rows[-1][1:4]:
             if len(group) < 16 or any(isinstance(group[i], bool) or not isinstance(group[i], (int, float)) or not math.isfinite(group[i]) for i in (0, 1, 4)):
                 raise ValueError(f'{name}: missing participant net, change or percentile')

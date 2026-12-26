@@ -19,6 +19,7 @@ import requests
 
 from hptl.confluence.build_decision_table import _cftc_contract_code_str, _normalize_market_text
 from hptl.cot.contracts import LEGACY_FUTURES_ONLY_URL_TEMPLATE
+from hptl.cot.weekly_calendar import latest_weekly_dates
 from hptl.cot.downloader import download_legacy_futures_only_history
 from hptl.config import get_settings
 from hptl.markets.instrument_registry import LEGACY_MARKET_ALIASES, cot_mapped_ids, get_instrument
@@ -549,7 +550,7 @@ def build_legacy_latest_and_audit(
             }
             continue
 
-        dates = sorted(candidates["_report_date"].dropna().unique())
+        dates = latest_weekly_dates(candidates["_report_date"].dropna().unique())
         selected_dates = dates[-weeks:] if len(dates) > weeks else dates
         series_rows: list[dict[str, Any]] = []
         contract_lock: dict[str, Any] = {}
